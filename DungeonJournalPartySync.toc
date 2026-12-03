@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: DungeonJournal Party Sync
+## Notes: Group quest synchronization - connection prototype
+## Notes-ruRU: Синхронизация заданий группы - прототип связи
+## Version: 0.1.0
+## Dependencies: ForeverDungeonJournal
+Core.lua
