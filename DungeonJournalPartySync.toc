@@ -2,7 +2,7 @@
 ## Title: DungeonJournal Party Sync
 ## Notes: Party quest synchronization integrated into DungeonJournal
 ## Notes-ruRU: Групповые задания, прогресс и диагностика в DungeonJournal
-## Version: 0.2.0
+## Version: 0.2.1
 ## Dependencies: ForeverDungeonJournal
 ## SavedVariables: DungeonJournalPartySyncDB
 Core.lua

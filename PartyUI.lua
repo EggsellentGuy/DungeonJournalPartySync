@@ -2,6 +2,8 @@
 local _, M=...
 local watcher=CreateFrame("Frame")
 local root,toggle,overlay,group,diag,settings,rows,headers,scroll,content
+local attachedLeft,attachedRight,attachedParent
+local retryAt=0; local failures=0
 local mode="group"; local opened=false; local currentKey,at,refreshAt=nil,0,0
 local C={N={"x",1,.35,.30},A={"o",.40,.70,1},P={"+",.40,.70,1},C={"!",1,.82,.30},D={"OK",.48,.85,.39},X={"-",.65,.65,.65},U={"?",.75,.75,.75},R={"R",.80,.65,.38},L={"?",.55,.55,.55},T={"~",.85,.61,.35},I={"!",.85,.45,.28},B={"-",.55,.55,.55}}
 local gold={1,.80,.41}; local light={.92,.86,.72}; local muted={.68,.64,.56}
@@ -78,14 +80,17 @@ local function changeMode(v)
     if v=="diag" and logText and not reportScroll:IsShown() then logText:Show() end
 end
 local function create(j)
-    root=j; local parent=j.contentPanel or j
+    local parent=j.contentPanel or j
+    checks={}
+    root=j; attachedLeft=j.questLeftPanel; attachedRight=j.questRightPanel; attachedParent=parent
     toggle=button(parent,"Группа",118,22,function()
         opened=not opened; overlay:SetShown(opened); toggle:SetText(opened and "Мои задания" or "Группа")
         if opened then changeMode("group"); M.sync(); refreshAt=0 end
     end)
+    toggle:Hide()
     toggle:SetPoint("BOTTOMRIGHT",j.questRightPanel,"TOPRIGHT",0,2)
     toggle:SetFrameLevel(math.max(j.questLeftPanel:GetFrameLevel(),j.questRightPanel:GetFrameLevel())+12)
-    overlay=panel(parent); overlay:SetPoint("TOPLEFT",j.questLeftPanel,"TOPLEFT",0,0); overlay:SetPoint("BOTTOMRIGHT",j.questRightPanel,"BOTTOMRIGHT",0,0)
+    overlay=panel(parent); overlay:Hide(); overlay:SetPoint("TOPLEFT",j.questLeftPanel,"TOPLEFT",0,0); overlay:SetPoint("BOTTOMRIGHT",j.questRightPanel,"BOTTOMRIGHT",0,0)
     overlay:SetFrameLevel(math.max(j.questLeftPanel:GetFrameLevel(),j.questRightPanel:GetFrameLevel())+8); overlay:EnableMouse(true); overlay:Hide()
     local title=txt(overlay,"large",gold); title:SetPoint("TOPLEFT",13,-12); title:SetText("Групповые задания")
     local settingsB=button(overlay,"Настройки",105,24,function() changeMode(mode=="settings" and "group" or "settings") end); settingsB:SetPoint("TOPRIGHT",-11,-9)
@@ -124,21 +129,20 @@ local function create(j)
     local reset=button(settings,"По умолчанию",150,25,function() M.reset(); refreshAt=0 end); reset:SetPoint("TOPLEFT",8,-245)
     local note=txt(settings,"small",muted); note:SetPoint("TOPLEFT",8,-280); note:SetPoint("RIGHT",-8,0); note:SetWordWrap(true); note:SetText("Готовность предварительная: отсутствие в журнале не доказывает доступность задания. Настройки сохраняются при выходе или перезагрузке интерфейса.")
     settings:Hide(); changeMode("group")
-    j:HookScript("OnHide",function() opened=false; overlay:Hide(); toggle:SetText("Группа"); GameTooltip:Hide() end)
 end
 local function visible(j)
-    return j and j:IsShown() and j.currentView=="dungeon" and j.questLeftPanel and j.questRightPanel and j.questLeftPanel:IsVisible() and j.questRightPanel:IsVisible() and not (j.dungeonMapPanel and j.dungeonMapPanel:IsShown())
+    return j and j:IsVisible() and j.currentView~="home" and j.questLeftPanel and j.questRightPanel and j.questLeftPanel:IsVisible() and j.questRightPanel:IsVisible() and not (j.dungeonMapPanel and j.dungeonMapPanel:IsVisible()) and not (j.routePanel and j.routePanel:IsVisible())
 end
 local function redraw()
     for _,b in ipairs(checks) do b:SetChecked(M.cfg[b.key]) end
     if mode=="settings" then return end
     if mode=="diag" then
-        local d=M.diagnostics(); local c=d.counters; local lines={"Канал: "..d.channel.."    Префикс: "..(d.registered and "OK" or "ошибка").."    Версия: "..M.version,"TX: "..c.sent.."    RX: "..c.received.."    Отказы: "..c.failed.."    Ошибки: "..c.errors.."    Очередь: "..d.queued,"Последняя отправка: "..d.last.."    Ограничение чата: "..(d.lockdown and "да" or "не обнаружено")}
+        local d=M.diagnostics(); local c=d.counters; local lines={"Канал: "..d.channel.."    Префикс: "..(d.registered and "OK" or "ошибка").."    Версия: "..M.version,"TX: "..c.sent.."    RX: "..c.received.."    Отказы: "..c.failed.."    Ошибки: "..c.errors.."    Очередь: "..d.queued,"Последняя отправка: "..d.last.."    Ограничение чата: "..(d.lockdown and "да" or "не обнаружено"),"Фракция: "..(M.faction() or "—").."    UI: "..(M.uiStatus or "—")}
         for _,m in ipairs(M.roster()) do local s,v=M.peer(m); lines[#lines+1]=m.name.." — "..s.." / "..v end
         diagText:SetText(table.concat(lines,"\n")); if not reportScroll:IsShown() then local recent={"Последние события:"}; for i=math.max(1,#d.log-5),#d.log do recent[#recent+1]=d.log[i] end; logText:SetText(table.concat(recent,"\n")); logText:Show() end; edit:SetWidth(math.max(100,reportScroll:GetWidth()-10)); return
     end
     local r,miss,u,connected,n=M.summary(); summary:SetText("Подготовка по известным данным: "..r.." / "..n.."     |     Связь: "..connected.." / "..n)
-    sub:SetText("Не взято вне подземелья: "..miss.."  •  Неясные данные у игроков: "..u..(M.truncated and "  •  Список ограничен" or "")..(not M.cfg.enabled and "  •  Синхронизация выключена" or "")..(M.diagnostics().lockdown and "  •  Чат ограничен" or ""))
+    sub:SetText((M.faction()=="Horde" and "Орда" or M.faction()=="Alliance" and "Альянс" or "Фракция неизвестна").." + общие  •  Не взято: "..miss.."  •  Неясные данные у игроков: "..u..(M.truncated and "  •  Список ограничен" or "")..(not M.cfg.enabled and "  •  Синхронизация выключена" or "")..(M.diagnostics().lockdown and "  •  Чат ограничен" or ""))
     barFill:SetWidth(math.max(1,group.bar:GetWidth()*(n>0 and r/n or 0)))
     local members=M.roster(); local shown={}; for i,m in ipairs(members) do if i==1 or M.cfg.showMembers then shown[#shown+1]=m end end
     local width=math.max(100,scroll:GetWidth()); local col=math.min(88,math.max(43,math.floor((width-210)/math.max(1,#shown))))
@@ -160,23 +164,71 @@ local function redraw()
         end
     end
     for i=count+1,#rows do rows[i]:Hide() end
-    content:SetHeight(math.max(1,count*34)); empty:SetShown(count==0); empty:SetText(#M.quests()==0 and "В этой странице нет заданий с ID" or "Нет заданий по выбранным фильтрам")
+    content:SetHeight(math.max(1,count*34)); empty:SetShown(count==0); empty:SetText(#M.quests()==0 and "Нет заданий вашей фракции и общих заданий" or "Нет заданий по выбранным фильтрам")
     if count*34<scroll:GetHeight() then scroll:SetVerticalScroll(0) end
+end
+-- Do not depend on original OnShow/OnHide scripts: they may be replaced by
+-- FDJ or other addons. Rebind when the actual panels/root change, and retry
+-- transient Lua errors without permanently disabling the watcher.
+local function closeOverlay()
+    opened=false
+    if overlay then overlay:Hide() end
+    if toggle then toggle:SetText("Группа") end
+end
+local function detach()
+    closeOverlay()
+    if toggle then toggle:Hide() end
+    root,toggle,overlay,group,diag,settings,rows,headers,scroll,content=nil,nil,nil,nil,nil,nil,nil,nil,nil,nil
+    attachedLeft,attachedRight,attachedParent=nil,nil,nil
+    diagText,logText,edit,reportScroll,summary,sub,barFill,empty=nil,nil,nil,nil,nil,nil,nil,nil
+    currentKey=nil; checks={}; refreshAt=0
+end
+local function layers(j)
+    local level=math.max(j:GetFrameLevel(),j.questLeftPanel:GetFrameLevel(),j.questRightPanel:GetFrameLevel())
+    if overlay:GetFrameLevel()~=level+8 then overlay:SetFrameLevel(level+8) end
+    if toggle:GetFrameLevel()~=level+12 then toggle:SetFrameLevel(level+12) end
+    -- Keep the same strata as the visible original panels, including after
+    -- Raise()/theme changes. Descendant UI inherits the overlay strata.
+    if j.questRightPanel.GetFrameStrata and toggle.SetFrameStrata then
+        local strata=j.questRightPanel:GetFrameStrata()
+        if overlay:GetFrameStrata()~=strata then overlay:SetFrameStrata(strata) end
+        if toggle:GetFrameStrata()~=strata then toggle:SetFrameStrata(strata) end
+    end
 end
 local function tick()
     if not M.cfg then return end
     local t=GetTime(); if t<at then return end; at=t+.25
     local j=_G.ForeverDungeonJournalFrame
-    if not root and j and j.questLeftPanel and j.questRightPanel then create(j) end
-    if not root then return end
-    local show=visible(root); toggle:SetShown(not not show)
-    if not show then if opened then opened=false; overlay:Hide(); toggle:SetText("Группа"); GameTooltip:Hide() end; return end
+    local parent=j and (j.contentPanel or j)
+    if root and (root~=j or attachedLeft~=j.questLeftPanel or attachedRight~=j.questRightPanel or attachedParent~=parent) then detach() end
+    if not j or not j.questLeftPanel or not j.questRightPanel then M.uiStatus="waiting for FDJ panels"; return end
+    if not root then
+        if t<retryAt then return end
+        -- Creation can fail partway through (e.g. transient API error). Hide
+        -- incomplete UI and try again rather than leaving a broken root.
+        local ok=M.guard(create,j)
+        if not ok then detach(); failures=failures+1; retryAt=t+math.min(30,3*failures); M.uiStatus="attach failed; retry "..failures; return end
+        M.uiStatus="attached"; failures=0
+    end
+    local show=visible(j)
+    if not show then
+        if opened then closeOverlay(); GameTooltip:Hide() end
+        toggle:Hide(); M.uiStatus="attached; outside quest view"; return
+    end
+    layers(j)
+    toggle:Show(); overlay:SetShown(opened); M.uiStatus="attached; quest view"
     local ns=M.ns(); local key=M.safe(ns and ns.GetSelectedDungeon)
-    if key~=currentKey then currentKey=key; M.select(key); if scroll then scroll:SetVerticalScroll(0) end; refreshAt=0 end
+    if key~=currentKey then currentKey=key; M.select(key); if scroll then scroll:SetVerticalScroll(0) end; refreshAt=0
+    elseif key then M.select(key,M.single) end -- refresh same page if faction or data source changes
     if opened and t>=refreshAt then refreshAt=t+1; redraw() end
 end
-local fail=0
 watcher:SetScript("OnUpdate",function()
-    if fail>=3 then return end
-    if not M.guard(tick) then fail=fail+1; if fail>=3 then if overlay then overlay:Hide() end; if toggle then toggle:Hide() end; print("DJ Party Sync: ошибка интеграции интерфейса. /djps status — диагностика.") end end
+    if GetTime()<retryAt then return end
+    if not M.guard(tick) then
+        failures=failures+1; retryAt=GetTime()+math.min(10,failures*2)
+        M.uiStatus="UI error; retry "..failures
+        -- A redraw error must never hide the group button forever. Reattempt
+        -- without discarding the user's selection or the current connection.
+        refreshAt=0
+    elseif root then failures=0 end
 end)

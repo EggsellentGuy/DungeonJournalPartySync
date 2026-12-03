@@ -1,9 +1,8 @@
-# Local smoke tests
-From the repository root, with Lua 5.4 installed:
+# Локальные тесты DJPS v0.2.1
 
-```sh
-lua tests/sim_test.lua
-lua tests/ui_test.lua
-```
+Из корня репозитория запустить `lua5.4 tests/sim_test.lua` и `lua5.4 tests/ui_test.lua` (или `lua` версии 5.4).
 
-The scripts use mock APIs. They do not prove compatibility with the actual WoW Forever client or visual layout. The UI test exercises mock widgets, not real rendering.
+- sim_test: два виртуальных клиента, фильтрация 39 из 40 ID, разные истории сдачи, прогресс, выполнение, повторяемые задания, обмен, устаревание и восстановление связи.
+- ui_test: пять столбцов, кнопки, фильтр фракций, смена страницы, слои, замена панелей/окна, повторное подключение после ошибок, смена состава группы.
+
+Подставные API/UI не моделируют реальную отрисовку, ограничения Blizzard и серверную связь.

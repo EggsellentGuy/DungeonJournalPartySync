@@ -1,6 +1,6 @@
--- DungeonJournal Party Sync 0.2.0. No writes to the original addon.
+-- DungeonJournal Party Sync 0.2.1. No writes to the original addon.
 local _, M = ...
-local V,PREFIX,PROTO = "0.2.0","DJPartySync","2"
+local V,PREFIX,PROTO = "0.2.1","DJPartySync","2"
 M.version=V
 local PERIOD,TTL,INTERVAL,MAX=30,90,0.65,120
 M.ttl=TTL; M.maxQuests=MAX
@@ -63,6 +63,16 @@ local function inside(q,key)
     return safe(ns and ns.StartsInsideDungeon,q.pickup)==true or safe(ns and ns.StartItemDropsIn,q,key)==true
 end
 M.inside=inside
+-- Match the faction portion of FDJ's QuestMatchesFaction only. Its full helper
+-- also applies LOCAL class/profession/availability settings, which must not
+-- hide tasks relevant to other party members.
+function M.faction()
+    local f=safe(UnitFactionGroup,"player")
+    if f=="Horde" or f=="Alliance" then return f end
+end
+function M.factionMatches(q, faction)
+    return q.faction=="Both" or q.faction=="Neutral" or (faction~=nil and q.faction==faction)
+end
 local function readState(q)
     local api=C_QuestLog or {}; local ns=M.ns(); local id=q.id
     local active=safe(api.IsOnQuest,id)
@@ -90,7 +100,7 @@ local function readState(q)
     local done=safe(api.IsQuestFlaggedCompleted,id)
     if type(done)~="boolean" then return {s="U",p=""} end
     if done then return {s=(q.repeatable or safe(ns and ns.IsRepeatableQuest,q)==true) and "R" or "D",p=""} end
-    local faction=safe(UnitFactionGroup,"player")
+    local faction=M.faction()
     local lvl=safe(UnitLevel,"player")
     if (q.faction=="Alliance" or q.faction=="Horde") and (faction=="Alliance" or faction=="Horde") and faction~=q.faction then return {s="X",p="",reason="F"} end
     if valid(lvl,"number") and lvl>0 and tonumber(q.requires) and lvl<tonumber(q.requires) then return {s="X",p="",reason="V"} end
@@ -166,17 +176,22 @@ end
 function M.roster() return roster end
 function M.selected() return selected end
 function M.quests() return M.rows or {} end
-function M.select(key,one)
+local selectedFaction, selectedSource
+function M.select(key,one,force)
     if not M.cfg then return end
-    if selected==key and not one and not M.single then return end
-    selected=key; M.single=one; watched={}; M.rows={}; local ns=M.ns(); local d=ns and ns.DB and ns.DB[key]
-    local src=one and known[one] and {known[one]} or (d and d.quests or {})
+    local ns=M.ns(); local d=ns and ns.DB and ns.DB[key]
+    local faction=M.faction(); local source=d and d.quests
+    if not force and selected==key and one==M.single and selectedFaction==faction and selectedSource==source then return end
+    selected=key; selectedFaction=faction; selectedSource=source; M.single=one; watched={}; M.rows={}
+    local src=one and known[one] and {known[one]} or (source or {})
+    local seen={}; local count=0
     if type(src)=="table" then for _,q in ipairs(src) do
-        if type(q)=="table" and validID(q.id) and not watched[q.id] and #M.rows<MAX then
-            watched[q.id]=q; M.rows[#M.rows+1]=q; known[q.id]=q
+        if type(q)=="table" and validID(q.id) and M.factionMatches(q,faction) and not seen[q.id] then
+            seen[q.id]=true; count=count+1; known[q.id]=q
+            if #M.rows<MAX then watched[q.id]=q; M.rows[#M.rows+1]=q end
         end
     end end
-    M.truncated=type(src)=="table" and #src>MAX
+    M.truncated=count>MAX
     localStates={}; for _,p in pairs(peers) do p.states={} end
     baseline=nil; lastReady=nil; lastNotice=nil; ask(); dirtyAt=now()+0.1
 end
@@ -317,7 +332,7 @@ function M.summary()
             if s=="N" and not inside(q,selected) then missing=missing+1; ok=false
             elseif s=="U" or s=="T" or s=="L" or s=="I" or s=="B" or s=="R" then unknown=true; ok=false end
         end
-        if ok and #M.quests()>0 and not M.truncated then ready=ready+1 end
+        if ok and #M.quests()>0 and not M.truncated and M.faction() then ready=ready+1 end
         if unknown then uncertain=uncertain+1 end
     end
     return ready,missing,uncertain,connected,#roster
@@ -327,7 +342,7 @@ function M.diagnostics()
 end
 function M.report()
     local d=M.diagnostics(); local c=d.counters
-    local lines={"DungeonJournal Party Sync "..V,"Protocol: "..PROTO,"Channel: "..d.channel,"Prefix: "..tostring(d.registered),"Enabled: "..tostring(d.enabled),"TX: "..c.sent.." RX: "..c.received.." Failed: "..c.failed.." Errors: "..c.errors,"Last TX: "..d.last,"Chat lockdown: "..tostring(d.lockdown),"Dungeon: "..tostring(selected),"Quest count: "..#M.quests()}
+    local lines={"DungeonJournal Party Sync "..V,"Protocol: "..PROTO,"Channel: "..d.channel,"Prefix: "..tostring(d.registered),"Enabled: "..tostring(d.enabled),"TX: "..c.sent.." RX: "..c.received.." Failed: "..c.failed.." Errors: "..c.errors,"Last TX: "..d.last,"Chat lockdown: "..tostring(d.lockdown),"Dungeon: "..tostring(selected),"Quest count: "..#M.quests(),"Faction: "..(M.faction() or "unknown"),"UI: "..(M.uiStatus or "not attached")}
     for _,m in ipairs(roster) do local st,v=M.peer(m); lines[#lines+1]=m.name..": "..st.." / "..v end
     for _,q in ipairs(M.quests()) do local parts={}; for _,m in ipairs(roster) do local s=M.state(m,q); parts[#parts+1]=m.name.."="..s.s..(s.p and s.p~="" and "("..s.p..")" or "") end; lines[#lines+1]="#"..q.id..": "..table.concat(parts,"; ") end
     lines[#lines+1]="--- Events ---"; for _,l in ipairs(log) do lines[#lines+1]=l end
@@ -379,7 +394,7 @@ SlashCmdList.DJPARTYSYNC=function(msg) guard(function()
     local cmd,arg=(msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
     if cmd=="sync" then M.sync() elseif cmd=="debug" then M.set("debug",not M.cfg.debug); out("Диагностика: "..tostring(M.cfg.debug))
     elseif cmd=="status" then out(M.report())
-    elseif cmd=="list" then local ns=M.ns(); local key=safe(ns and ns.GetSelectedDungeon); if key and (selected~=key or M.single) then M.select(key) end; for _,q in ipairs(M.quests()) do out("#"..q.id.." "..M.name(q)) end
+    elseif cmd=="list" then local ns=M.ns(); local key=safe(ns and ns.GetSelectedDungeon); if key then M.select(key) end; for _,q in ipairs(M.quests()) do out("#"..q.id.." "..M.name(q)) end
     elseif cmd=="quest" and known[tonumber(arg)] then M.select(selected,tonumber(arg))
     elseif cmd=="stop" then M.select(nil)
     else out("Откройте DungeonJournal → Задания → Группа. /djps status, sync, list, quest ID, stop, debug") end

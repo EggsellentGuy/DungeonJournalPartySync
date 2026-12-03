@@ -18,7 +18,8 @@ local function advance(sec)
 end
 local a,b=mock('Alice','Bob'),mock('Bob','Alice'); a.m.select('Dungeon'); b.m.select('Dungeon'); advance(18)
 local function remote(c,id) return c.m.state(c.m.roster()[2],c.quests[id]) end
-assert(a.m.peer(a.m.roster()[2])=='На связи'); assert(remote(a,1).s=='N'); assert(remote(a,2).s=='X'); assert(remote(a,3).s=='X'); assert(remote(a,40).s=='N')
+assert(a.m.peer(a.m.roster()[2])=='На связи'); assert(remote(a,1).s=='N'); assert(#a.m.quests()==39 and #b.m.quests()==39); assert(remote(a,2).s=='U'); assert(remote(a,3).s=='X'); assert(remote(a,40).s=='N')
+b.state[5]='D'; b.frames[1].OnEvent(b.frames[1],'QUEST_TURNED_IN'); advance(5); assert(remote(a,5).s=='D' and remote(b,5).s=='N')
 b.state[1]='P'; b.frames[1].OnEvent(b.frames[1],'QUEST_LOG_UPDATE'); advance(5); assert(remote(a,1).s=='P' and remote(a,1).p=='1:3/5,2:1/1')
 b.state[1]='C'; b.frames[1].OnEvent(b.frames[1],'QUEST_LOG_UPDATE'); advance(5); assert(remote(a,1).s=='C')
 b.state[1]='D'; b.frames[1].OnEvent(b.frames[1],'QUEST_TURNED_IN'); advance(5); assert(remote(a,1).s=='D')
@@ -27,4 +28,4 @@ a.state[1]='A'; a.m.share(a.quests[1]); assert(a.env.shared==1)
 blocked=true; advance(110); assert(remote(a,1).s=='T'); blocked=false; a.m.sync(); b.m.sync(); advance(20); assert(remote(a,1).s=='D')
 a.m.set('enabled',false); assert(remote(a,1).s=='B'); a.m.set('enabled',true); advance(20); assert(remote(a,1).s=='D')
 for _,c in ipairs(clients) do assert(c.m.diagnostics().counters.errors==0,c.m.report()); assert(c.m.diagnostics().counters.received>0); print(c.name,c.m.diagnostics().counters.sent,c.m.diagnostics().counters.received) end
-print('PASS: 40 IDs, compatibility, progress, completion, repeatable, share, stale, recovery, toggle')
+print('PASS: 39/40 faction-filtered IDs, distinct completion histories, progress, completion, repeatable, share, stale, recovery, toggle')
